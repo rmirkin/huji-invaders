@@ -1,0 +1,473 @@
+// This file is part of nand2tetris, as taught in The Hebrew University, and
+// was written by Aviv Yaish. It is an extension to the specifications given
+// [here](https://www.nand2tetris.org) (Shimon Schocken and Noam Nisan, 2017),
+// as allowed by the Creative Common Attribution-NonCommercial-ShareAlike 3.0
+// Unported [License](https://creativecommons.org/licenses/by-nc-sa/3.0/).
+
+/**
+  * In Jack programs, the first function that runs is always the function "main"
+  * from the class "Main".
+  * You can include as many classes and functions as you want.
+  */
+
+// Main.jack HUJI vs Porcupines: arrows to move, SPACE to shoot
+// Main.jack HUJI vs Porcupines: arrows to move, SPACE to shoot (with landing pause)
+class Main {
+
+    // ====== small helpers ======
+
+    // Heap-backed 1-cell "global seed" for Memory.peek/poke (ensures legal address).
+    function Array getSeedCell() {
+        var Array cell;
+        let cell = Array.new(1);
+        let cell[0] = 0;
+        return cell;
+    }
+
+    function int randNext(Array cell, int step) {
+        var int addr, s;
+        let addr = cell;              // base address in heap
+        let s = Memory.peek(addr);    // read seed
+        let s = s + step;
+        while (s > 30000) { let s = s - 30001; }
+        while (s < 0)     { let s = s + 30001; }
+        do Memory.poke(addr, s);      // write back
+        return s;
+    }
+
+    function boolean overlap(int l1, int r1, int t1, int b1,
+                             int l2, int r2, int t2, int b2) {
+        return ~(r1 < l2 | l1 > r2 | b1 < t2 | t1 > b2);
+    }
+
+    function int wrap(int v, int mod) {
+        while (v > (mod - 1)) { let v = v - mod; }
+        while (v < 0)         { let v = v + mod; }
+        return v;
+    }
+
+    // Bullets pool size
+    function int bulletCap() { return 6; }
+
+    // ====== HUD / Screens ======
+
+    function void drawScore(int score) {
+        // Print "Score: <n>" at row 0, col 0 (score band at y=0..15 is reserved).
+        do Output.moveCursor(0, 0);
+        do Output.printString("Score: ");
+        do Output.printInt(score);
+        do Output.printString("     "); // padding clear
+        return;
+    }
+
+    function void titleScreenWait() {
+        do Screen.clearScreen();
+        do Output.moveCursor(6, 18);
+        do Output.printString("HUJI INVADERS");
+        do Output.moveCursor(8, 10);
+        do Output.printString("Defeat the porcupines invading the campus");
+        do Output.moveCursor(12, 16);
+        do Output.printString("Press SPACE to start");
+        while (~(Keyboard.keyPressed() = 32)) { do Sys.wait(1); }
+        while (~(Keyboard.keyPressed() = 0)) {}
+        return;
+    }
+
+    function void gameOverScreen(int score) {
+        do Output.moveCursor(6, 22);
+        do Output.printString("GAME OVER");
+        do Output.moveCursor(8, 22);
+        do Output.printString("Score: ");
+        do Output.printInt(score);
+        do Output.moveCursor(12, 12);
+        do Output.printString("Press SPACE to play again, or STOP to exit");
+        while (~(Keyboard.keyPressed() = 32)) { do Sys.wait(1); }
+        while (~(Keyboard.keyPressed() = 0)) {}
+        return;
+    }
+
+    // ====== Bullet pool helpers ======
+
+    // Fire from (bx,by) into the first inactive bullet in pool.
+    function void fireBullet(Array pool, int bx, int by) {
+        var int i, n;
+        var Bullet b;
+        let n = Main.bulletCap();
+        let i = 0;
+        while (i < n) {
+            let b = pool[i];
+            if (~b.isActive()) {
+                do b.fireFrom(bx, by);
+                let i = n;   // break
+            } else {
+                let i = i + 1;
+            }
+        }
+        return;
+    }
+
+    // Step all bullets in pool.
+    function void stepBullets(Array pool) {
+        var int i, n;
+        var Bullet b;
+        let n = Main.bulletCap();
+        let i = 0;
+        while (i < n) {
+            let b = pool[i];
+            do b.step();
+            let i = i + 1;
+        }
+        return;
+    }
+
+    // Returns 1 iff a VISIBLE enemy was hit by any active bullet (also deactivates that bullet).
+    function int handleHitsAgainst(Array pool, Porcupine e) {
+        var int i, n;
+        var Bullet b;
+
+        if (~(e.onScreen())) {
+            return 0; // enemy not visible- do not count or consume bullets
+        }
+
+        let n = Main.bulletCap();
+        let i = 0;
+        while (i < n) {
+            let b = pool[i];
+            if (b.isActive()) {
+                if (Main.overlap(b.left(), b.right(), b.top(), b.bottom(),
+                                 e.left(), e.right(), e.top(), e.bottom())) {
+                    do b.deactivate();
+                    return 1;
+                }
+            }
+            let i = i + 1;
+        }
+        return 0;
+    }
+
+    // ====== Pause / Help overlay ======
+
+    function void showHelpOverlay() {
+        // simple text overlay in character space (will stay while paused)
+        do Output.moveCursor(5, 18);
+        do Output.printString("PAUSED");
+        do Output.moveCursor(7, 8);
+        do Output.printString("Controls:");
+        do Output.moveCursor(8, 8);
+        do Output.printString("Left/Right arrows - move");
+        do Output.moveCursor(9, 8);
+        do Output.printString("SPACE - shoot");
+        do Output.moveCursor(10, 8);
+        do Output.printString("P - pause/resume");
+        do Output.moveCursor(12, 8);
+        do Output.printString("Press P again to resume");
+        return;
+    }
+
+    function void clearHelpOverlay() {
+        // clear the same lines by printing spaces over them
+        var int i;
+        do Output.moveCursor(5, 18);  do Output.printString("      ");
+        do Output.moveCursor(7, 8);   do Output.printString("                ");
+        do Output.moveCursor(8, 8);   do Output.printString("                           ");
+        do Output.moveCursor(9, 8);   do Output.printString("                 ");
+        do Output.moveCursor(10, 8);  do Output.printString("                ");
+        do Output.moveCursor(12, 8);  do Output.printString("                           ");
+        return;
+    }
+
+    // ====== Starfield background ======
+    // We keep three parallel arrays: xs, ys, vs (x, y, vertical speed)
+
+    function int starCap() { return 80; } // number of stars
+
+    // random int in [lo..hi] using our heap seed cell
+    function int randIn(Array seedCell, int lo, int hi) {
+        var int r, span;
+        let span = (hi - lo) + 1;
+        let r = Main.wrap(Main.randNext(seedCell, 11), span);
+        return lo + r;
+    }
+
+    function void initStars(Array xs, Array ys, Array vs, Array seedCell) {
+        var int i, n;
+        let n = Main.starCap();
+        let i = 0;
+        while (i < n) {
+            let xs[i] = Main.randIn(seedCell, 0, 511);
+            // keep stars away from HUD band (y >= 16)
+            let ys[i] = Main.randIn(seedCell, 16, 255);
+            // speed 1..2
+            let vs[i] = Main.randIn(seedCell, 1, 2);
+            let i = i + 1;
+        }
+        return;
+    }
+
+    function void drawStars(Array xs, Array ys) {
+        var int i, n, x, y;
+        let n = Main.starCap();
+        let i = 0;
+        do Screen.setColor(true);
+        while (i < n) {
+            let x = xs[i];
+            let y = ys[i];
+            // draw 1x1 pixel star
+            do Screen.drawRectangle(x, y, x, y);
+            let i = i + 1;
+        }
+        return;
+    }
+
+    function void stepStars(Array xs, Array ys, Array vs) {
+        var int i, n, x, y, ny, v;
+        let n = Main.starCap();
+        let i = 0;
+        while (i < n) {
+            let x = xs[i];
+            let y = ys[i];
+            let v = vs[i];
+
+            // erase old pixel
+            do Screen.setColor(false);
+            do Screen.drawRectangle(x, y, x, y);
+
+            // advance and wrap below the screen back to y=16
+            let ny = y + v;
+            if (ny > 255) { let ny = 16; }
+
+            let ys[i] = ny;
+
+            // draw new pixel
+            do Screen.setColor(true);
+            do Screen.drawRectangle(x, ny, x, ny);
+
+            let i = i + 1;
+        }
+        return;
+    }
+
+    // ====== Game (one run) ======
+
+    function void runOnce() {
+        var Player p;
+        var Bullet btmp;
+        var Porcupine e0, e1, e2;
+        var Array bullets;
+        var Array seedCell;
+        var Array colTable;
+
+        // Config
+        var int scale, speed;
+        var int enemyScale, enemySpeed;
+
+        // Derived / temps
+        var int cols, cellW, i;
+        var int key, dir, col, x;
+        var int e0wait, e1wait, e2wait;
+        var boolean gameOver, r0, r1, r2;
+        var int score;
+        var Array starX, starY, starV;
+        var boolean paused;
+
+        // Settings
+        let scale      = 3;   // 48x48 player
+        let speed      = 12;  // player speed
+        let enemyScale = 3;   // 48x48 porcupine
+        let enemySpeed = 2;   // fall speed
+
+        // Derived
+        let cellW    = 16 * enemyScale;
+        let cols     = 512 / cellW;
+        let gameOver = false;
+        let score    = 0;
+
+        // Clear screen and draw initial score
+        do Screen.clearScreen();
+        do Main.drawScore(score);
+
+        // Column table
+        let colTable = Array.new(cols);
+        let i = 0;
+        while (i < cols) {
+            let colTable[i] = i * cellW;
+            let i = i + 1;
+        }
+
+        // Seed cell for Memory.peek/poke
+        let seedCell = Main.getSeedCell();
+
+        // starfield arrays
+        let starX = Array.new(Main.starCap());
+        let starY = Array.new(Main.starCap());
+        let starV = Array.new(Main.starCap());
+        do Main.initStars(starX, starY, starV, seedCell);
+        do Main.drawStars(starX, starY);
+
+        // pause flag
+        let paused = false;
+
+        // Player
+        let p = Player.new(160, 200, scale, speed);
+        do p.draw();
+
+        // Bullets pool
+        let bullets = Array.new(Main.bulletCap());
+        let i = 0;
+        while (i < Main.bulletCap()) {
+            let btmp = Bullet.new();
+            let bullets[i] = btmp;
+            let i = i + 1;
+        }
+
+        // Enemies (three)
+        let col = Main.wrap(Main.randNext(seedCell, 5), cols);
+        let x   = colTable[col];
+        let e0  = Porcupine.new(x, (0 - (16 * enemyScale)), enemyScale, enemySpeed);
+
+        let col = Main.wrap(Main.randNext(seedCell, 7), cols);
+        let x   = colTable[col];
+        let e1  = Porcupine.new(x, (0 - (16 * enemyScale)), enemyScale, enemySpeed);
+
+        let col = Main.wrap(Main.randNext(seedCell, 9), cols);
+        let x   = colTable[col];
+        let e2  = Porcupine.new(x, (0 - (16 * enemyScale)), enemyScale, enemySpeed);
+
+        let dir = 0; let e0wait = 0; let e1wait = 0; let e2wait = 0;
+
+        // Main loop
+        while (~gameOver) {
+            let key = Keyboard.keyPressed();
+
+            // toggle pause on 'p' (112). When paused, freeze gameplay and show overlay.
+            if (key = 112) {
+                if (~paused) {
+                    let paused = true;
+                    do Main.showHelpOverlay();
+                    // wait until 'p' pressed again to resume (and wait for release)
+                    while (paused) {
+                        if (Keyboard.keyPressed() = 112) {
+                            while (~(Keyboard.keyPressed() = 0)) {}
+                            let paused = false;
+                        } else {
+                            do Sys.wait(1);
+                        }
+                    }
+                    do Main.clearHelpOverlay();
+                    // refresh HUD after clearing overlay (so text is restored)
+                    do Main.drawScore(score);
+                    // avoid acting on the same 'p' frame
+                    let key = 0;
+                }
+            }
+
+            // starfield background step (after pause handling, before gameplay)
+            do Main.stepStars(starX, starY, starV);
+
+
+            // Movement
+            if (key = 130) { let dir = 3; }
+            if (key = 132) { let dir = 4; }
+            if (dir = 3)   { do p.moveLeft(); }
+            if (dir = 4)   { do p.moveRight(); }
+            if (key = 0)   { let dir = 0; }
+
+            // Shoot (multi-bullet)
+            if (key = 32) {
+                do Main.fireBullet(bullets, p.muzzleX(), p.muzzleY());
+            }
+
+            // Step bullets
+            do Main.stepBullets(bullets);
+
+            // ===== enemy 0 =====
+            let r0 = e0.step(); // true if clamped at bottom this step
+            if (r0) {
+                if (Main.overlap(e0.left(), e0.right(), e0.top(), e0.bottom(),
+                                 p.left(),  p.right(),  p.top(),  p.bottom())) {
+                    let gameOver = true;
+                } else {
+                    let e0wait = e0wait + 1;
+                    if (e0wait > 2) {
+                        let col = Main.wrap(Main.randNext(seedCell, 5), cols);
+                        let x   = colTable[col];
+                        do e0.resetTop(x);
+                        let e0wait = 0;
+                    }
+                }
+            } else { let e0wait = 0; }
+
+            if (Main.handleHitsAgainst(bullets, e0) = 1) {
+                let score = score + 1;
+                do Main.drawScore(score);
+                let col = Main.wrap(Main.randNext(seedCell, 7), cols);
+                let x   = colTable[col];
+                do e0.resetTop(x);
+            }
+
+            // ===== enemy 1 =====
+            let r1 = e1.step();
+            if (r1) {
+                if (Main.overlap(e1.left(), e1.right(), e1.top(), e1.bottom(),
+                                 p.left(),  p.right(),  p.top(),  p.bottom())) {
+                    let gameOver = true;
+                } else {
+                    let e1wait = e1wait + 1;
+                    if (e1wait > 2) {
+                        let col = Main.wrap(Main.randNext(seedCell, 5), cols);
+                        let x   = colTable[col];
+                        do e1.resetTop(x);
+                        let e1wait = 0;
+                    }
+                }
+            } else { let e1wait = 0; }
+
+            if (Main.handleHitsAgainst(bullets, e1) = 1) {
+                let score = score + 1;
+                do Main.drawScore(score);
+                let col = Main.wrap(Main.randNext(seedCell, 7), cols);
+                let x   = colTable[col];
+                do e1.resetTop(x);
+            }
+
+            // ===== enemy 2 =====
+            let r2 = e2.step();
+            if (r2) {
+                if (Main.overlap(e2.left(), e2.right(), e2.top(), e2.bottom(),
+                                 p.left(),  p.right(),  p.top(),  p.bottom())) {
+                    let gameOver = true;
+                } else {
+                    let e2wait = e2wait + 1;
+                    if (e2wait > 2) {
+                        let col = Main.wrap(Main.randNext(seedCell, 5), cols);
+                        let x   = colTable[col];
+                        do e2.resetTop(x);
+                        let e2wait = 0;
+                    }
+                }
+            } else { let e2wait = 0; }
+
+            if (Main.handleHitsAgainst(bullets, e2) = 1) {
+                let score = score + 1;
+                do Main.drawScore(score);
+                let col = Main.wrap(Main.randNext(seedCell, 7), cols);
+                let x   = colTable[col];
+                do e2.resetTop(x);
+            }
+
+            // Small delay for smoother VM timing
+            do Sys.wait(1);
+        }
+
+        // Game over screen (with score)
+        do Main.gameOverScreen(score);
+        return;
+    }
+
+    // ====== Entry point ======
+    function void main() {
+        do Main.titleScreenWait();
+        while (true) { do Main.runOnce(); }
+        return;
+    }
+}

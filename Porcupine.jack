@@ -1,0 +1,79 @@
+// Porcupine.jack
+
+class Porcupine {
+    field int x, y;     // top-left
+    field int s;        // scale (16*s)
+    field int v;        // fall speed
+    field boolean alive;
+
+    // Reserve 16 px at the top for score text. Enemies never draw above this.
+    function int hudTop() { return 16; }
+
+    constructor Porcupine new(int x0, int y0, int s0, int v0) {
+        let x = x0;
+        let y = y0;
+        let s = s0;
+        let v = v0;
+        let alive = true;
+        do draw();
+        return this;
+    }
+
+    // True iff any part of the sprite overlaps the screen area [hudTop..255] vertically.
+    method boolean onScreen() {
+        var int w, h, xr, yb, top;
+        let w = 16 * s;
+        let h = 16 * s;
+        let top = Porcupine.hudTop();
+        let xr = x + w - 1;
+        let yb = y + h - 1;
+        return ~(xr < 0 | x > 511 | yb < top | y > 255);
+    }
+
+    method void draw() {
+        if (alive & onScreen()) { do Logos.drawPorcupineScaledAt(x, y, s); }
+        return;
+    }
+
+    method void erase() {
+        if (alive & onScreen()) { do Logos.erasePorcupineScaledAt(x, y, s); }
+        return;
+    }
+
+    // Move down by v; clamp bottom at 256 - h. Returns true iff clamped this step.
+    method boolean step() {
+        var int h, ny, maxY, top;
+        let h = 16 * s;
+        let top = Porcupine.hudTop();
+        let ny = y + v;
+        let maxY = 256 - h;
+
+        if (onScreen()) { do erase(); }
+
+        // Ensure we never go above HUD band after spawn
+        if (ny < (top - h)) { let ny = (top - h); }
+
+        if (ny > maxY) {
+            let y = maxY;
+            if (onScreen()) { do draw(); }
+            return true;   // reached bottom this step
+        }
+
+        let y = ny;
+        if (onScreen()) { do draw(); }
+        return false;
+    }
+
+    method void resetTop(int nx) {
+        if (onScreen()) { do erase(); }                 // erase old sprite if visible
+        let x = nx;
+        let y = (Porcupine.hudTop() - (16 * s));        // start just above the HUD band
+        return;
+    }
+
+    // AABB helpers
+    method int left()   { return x; }
+    method int right()  { return x + (16 * s) - 1; }
+    method int top()    { return y; }
+    method int bottom() { return y + (16 * s) - 1; }
+}

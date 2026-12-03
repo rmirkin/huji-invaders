@@ -1,0 +1,37 @@
+// Player.jack
+class Player {
+    field int x, y; // top-left
+    field int s;    // scale
+    field int v;    // speed (px/step)
+
+    constructor Player new(int x0, int y0, int s0, int v0) {
+        let x = x0; let y = y0; let s = s0; let v = v0;
+        return this;
+    }
+
+    method void draw()  { do Logos.drawHujiScaledAt(x, y, s);  return; }
+    method void erase() { do Logos.eraseHujiScaledAt(x, y, s); return; }
+
+    method void moveLeft() {
+        var int nx;
+        let nx = Math.max(0, x - v);         // <-- Math.max
+        if (~(nx = x)) { do erase(); let x = nx; do draw(); }
+        return;
+    }
+
+    method void moveRight() {
+        var int maxX, nx;
+        let maxX = 512 - (16 * s);
+        let nx = Math.min(maxX, x + v);      // <-- Math.min
+        if (~(nx = x)) { do erase(); let x = nx; do draw(); }
+        return;
+    }
+
+    method int muzzleX() { return x + (6 * s); }
+    method int muzzleY() { return y + (1 * s); }
+
+    method int left()   { return x; }
+    method int right()  { return x + (16 * s) - 1; }
+    method int top()    { return y; }
+    method int bottom() { return y + (16 * s) - 1; }
+}

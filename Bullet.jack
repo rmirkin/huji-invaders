@@ -1,0 +1,58 @@
+// Bullet.jack
+class Bullet {
+    field int x, y;
+    field boolean active;
+
+    constructor Bullet new() {
+        let x = 0; let y = 0; let active = false;
+        return this;
+    }
+
+    method void fireFrom(int sx, int sy) {
+        if (~active) { let x = sx; let y = sy; let active = true; do draw(); }
+        return;
+    }
+
+    method void deactivate() {
+        if (active) { do erase(); let active = false; }
+        return;
+    }
+
+    method void draw() {
+        var int x1, y1, x2, y2;
+        if (active) {
+            let x1 = x - 1; let y1 = y - 4; let x2 = x + 1; let y2 = y;
+            if (x1 < 0)   { let x1 = 0; }   if (y1 < 0)   { let y1 = 0; }
+            if (x2 > 511) { let x2 = 511; } if (y2 > 255) { let y2 = 255; }
+            if (~(x1 > x2) & ~(y1 > y2)) { do Screen.setColor(true); do Screen.drawRectangle(x1, y1, x2, y2); }
+        }
+        return;
+    }
+
+    method void erase() {
+        var int x1, y1, x2, y2;
+        if (active) {
+            let x1 = x - 1; let y1 = y - 4; let x2 = x + 1; let y2 = y;
+            if (x1 < 0)   { let x1 = 0; }   if (y1 < 0)   { let y1 = 0; }
+            if (x2 > 511) { let x2 = 511; } if (y2 > 255) { let y2 = 255; }
+            if (~(x1 > x2) & ~(y1 > y2)) { do Screen.setColor(false); do Screen.drawRectangle(x1, y1, x2, y2); }
+        }
+        return;
+    }
+
+    method void step() {
+        if (active) {
+            do erase();
+            let y = y - 8;        // <-- faster bullet (was 4)
+            if (y < 0) { let active = false; } else { do draw(); }
+        }
+        return;
+    }
+
+    method boolean isActive() { return active; }
+
+    method int left()   { return x - 1; }
+    method int right()  { return x + 1; }
+    method int top()    { return y - 4; }
+    method int bottom() { return y; }
+}

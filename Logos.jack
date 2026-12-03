@@ -1,0 +1,84 @@
+// Logos.jack
+class Logos {
+
+    function int mask(int b) {
+        var int m, i;
+        let m = 1; let i = 0;
+        while (i < b) { let m = m + m; let i = i + 1; }
+        return m; // b=15 -> -32768 at runtime (OK)
+    }
+
+    function int hujiRow(int r) {
+        if (r = 0)  { return 32; }
+        if (r = 1)  { return 32; }
+        if (r = 2)  { return 96; }
+        if (r = 3)  { return 0; }
+        if (r = 4)  { return 96; }
+        if (r = 5)  { return 608; }
+        if (r = 6)  { return -30880; }
+        if (r = 7)  { return -4128; }
+        if (r = 8)  { return 32752; }
+        if (r = 9)  { return 14448; }
+        if (r = 10) { return 12344; }
+        if (r = 11) { return 24604; }
+        if (r = 12) { return 16398; }
+        if (r = 13) { return 7; }
+        if (r = 14) { return 3; }
+        return 1;
+    }
+
+    function int porcupineRow(int r) {
+        if (r = 0)  { return 0; }
+        if (r = 1)  { return 0; }
+        if (r = 2)  { return 0; }
+        if (r = 3)  { return 2304; }
+        if (r = 4)  { return 9344; }
+        if (r = 5)  { return 4688; }
+        if (r = 6)  { return 2080; }
+        if (r = 7)  { return 2056; }
+        if (r = 8)  { return 672; }
+        if (r = 9)  { return 544; }
+        return 0;
+    }
+
+    /** Draw one 16x16 sprite scaled by s at (x,y); clamp to screen bounds.
+        which: 0=HUJI, 1=Porcupine. on=true draw, on=false erase. */
+    function void drawScaledColor(int x, int y, int s, int which, boolean on) {
+        var int r, c, rowBits, m, x1, y1, x2, y2;
+
+        // set color once per sprite (big win)
+        do Screen.setColor(on);
+
+        let r = 0;
+        while (r < 16) {
+            if (which = 0) { let rowBits = Logos.hujiRow(r); }
+            else           { let rowBits = Logos.porcupineRow(r); }
+
+            let c = 0;
+            while (c < 16) {
+                let m = Logos.mask(c);
+                if (~((rowBits & m) = 0)) {
+                    let x1 = x + (c * s);   let y1 = y + (r * s);
+                    let x2 = x1 + s - 1;    let y2 = y1 + s - 1;
+
+                    if (x1 < 0)   { let x1 = 0; }
+                    if (y1 < 0)   { let y1 = 0; }
+                    if (x2 > 511) { let x2 = 511; }
+                    if (y2 > 255) { let y2 = 255; }
+
+                    if (~(x1 > x2) & ~(y1 > y2)) {
+                        do Screen.drawRectangle(x1, y1, x2, y2);
+                    }
+                }
+                let c = c + 1;
+            }
+            let r = r + 1;
+        }
+        return;
+    }
+
+    function void drawHujiScaledAt(int x, int y, int s)   { do Logos.drawScaledColor(x, y, s, 0, true);  return; }
+    function void eraseHujiScaledAt(int x, int y, int s)  { do Logos.drawScaledColor(x, y, s, 0, false); return; }
+    function void drawPorcupineScaledAt(int x, int y, int s)  { do Logos.drawScaledColor(x, y, s, 1, true);  return; }
+    function void erasePorcupineScaledAt(int x, int y, int s) { do Logos.drawScaledColor(x, y, s, 1, false); return; }
+}
